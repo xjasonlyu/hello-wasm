@@ -4,14 +4,15 @@ import (
 	"math"
 	"slices"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func newHello(t testing.TB) *Hello {
 	t.Helper()
 	h, err := NewHello()
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	t.Cleanup(func() { h.Close() })
 	return h
 }
@@ -38,12 +39,8 @@ func TestAdd(t *testing.T) {
 	}
 	for _, tt := range tests {
 		got, err := h.Add(tt.a, tt.b)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got != tt.want {
-			t.Errorf("Add(%d, %d) = %d, want %d", tt.a, tt.b, got, tt.want)
-		}
+		require.NoError(t, err)
+		assert.Equal(t, tt.want, got, "Add(%d, %d)", tt.a, tt.b)
 	}
 }
 
@@ -58,12 +55,8 @@ func TestFib(t *testing.T) {
 	}
 	for _, tt := range tests {
 		got, err := h.Fib(tt.n)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got != tt.want {
-			t.Errorf("Fib(%d) = %d, want %d", tt.n, got, tt.want)
-		}
+		require.NoError(t, err)
+		assert.Equal(t, tt.want, got, "Fib(%d)", tt.n)
 	}
 }
 
@@ -75,45 +68,30 @@ func TestDivide(t *testing.T) {
 	}
 	for _, tt := range tests {
 		got, err := h.Divide(tt.a, tt.b)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got != tt.want {
-			t.Errorf("Divide(%d, %d) = %d, want %d", tt.a, tt.b, got, tt.want)
-		}
+		require.NoError(t, err)
+		assert.Equal(t, tt.want, got, "Divide(%d, %d)", tt.a, tt.b)
 	}
 }
 
 func TestDivideByZero(t *testing.T) {
 	// Use a fresh instance: after a trap the module's state may be broken.
 	h := newHello(t)
-	if _, err := h.Divide(1, 0); err == nil {
-		t.Fatal("Divide(1, 0) returned no error")
-	} else {
-		t.Log(err)
-	}
+	_, err := h.Divide(1, 0)
+	assert.ErrorContains(t, err, "integer divide by zero")
 }
 
 func TestCounter(t *testing.T) {
 	h := newHello(t)
 	for want := int32(1); want <= 3; want++ {
 		got, err := h.Counter()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got != want {
-			t.Errorf("Counter() = %d, want %d", got, want)
-		}
+		require.NoError(t, err)
+		assert.Equal(t, want, got)
 	}
 
 	// Each instance has its own state, so a new one starts from 1 again.
 	got, err := newHello(t).Counter()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != 1 {
-		t.Errorf("Counter() on a new instance = %d, want 1", got)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, int32(1), got)
 }
 
 func TestSum(t *testing.T) {
@@ -129,12 +107,8 @@ func TestSum(t *testing.T) {
 	}
 	for _, tt := range tests {
 		got, err := h.Sum(tt.nums)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got != tt.want {
-			t.Errorf("Sum(%v) = %d, want %d", tt.nums, got, tt.want)
-		}
+		require.NoError(t, err)
+		assert.Equal(t, tt.want, got, "Sum(%v)", tt.nums)
 	}
 }
 
@@ -148,12 +122,8 @@ func TestReverse(t *testing.T) {
 	}
 	for _, tt := range tests {
 		got := slices.Clone(tt.nums)
-		if err := h.Reverse(got); err != nil {
-			t.Fatal(err)
-		}
-		if !slices.Equal(got, tt.want) {
-			t.Errorf("Reverse(%v) = %v, want %v", tt.nums, got, tt.want)
-		}
+		require.NoError(t, h.Reverse(got))
+		assert.Equal(t, tt.want, got, "Reverse(%v)", tt.nums)
 	}
 }
 
@@ -170,11 +140,119 @@ func TestMove(t *testing.T) {
 	}
 	for _, tt := range tests {
 		got, err := h.Move(tt.p, tt.dx, tt.dy)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got != tt.want {
-			t.Errorf("Move(%+v, %d, %d) = %+v, want %+v", tt.p, tt.dx, tt.dy, got, tt.want)
-		}
+		require.NoError(t, err)
+		assert.Equal(t, tt.want, got, "Move(%+v, %d, %d)", tt.p, tt.dx, tt.dy)
 	}
+}
+
+// Pure Go versions of the functions in hello.c, to benchmark against.
+
+func goAdd(a, b int32) int32 {
+	return a + b
+}
+
+func goFib(n int64) int64 {
+	if n < 2 {
+		return n
+	}
+	return goFib(n-1) + goFib(n-2)
+}
+
+func goSum(nums []int32) int32 {
+	var s int32
+	for _, n := range nums {
+		s += n
+	}
+	return s
+}
+
+func goReverse(nums []int32) {
+	slices.Reverse(nums)
+}
+
+func goMove(p Point, dx, dy int32) Point {
+	p.X += dx
+	p.Y += dy
+	return p
+}
+
+func makeNums(n int) []int32 {
+	nums := make([]int32, n)
+	for i := range nums {
+		nums[i] = int32(i)
+	}
+	return nums
+}
+
+func BenchmarkAdd(b *testing.B) {
+	h := newHello(b)
+	b.Run("Go", func(b *testing.B) {
+		for b.Loop() {
+			goAdd(1, 2)
+		}
+	})
+	b.Run("Wasm", func(b *testing.B) {
+		for b.Loop() {
+			h.Add(1, 2)
+		}
+	})
+}
+
+func BenchmarkFib(b *testing.B) {
+	h := newHello(b)
+	b.Run("Go", func(b *testing.B) {
+		for b.Loop() {
+			goFib(20)
+		}
+	})
+	b.Run("Wasm", func(b *testing.B) {
+		for b.Loop() {
+			h.Fib(20)
+		}
+	})
+}
+
+func BenchmarkSum(b *testing.B) {
+	h := newHello(b)
+	nums := makeNums(1000)
+	b.Run("Go", func(b *testing.B) {
+		for b.Loop() {
+			goSum(nums)
+		}
+	})
+	b.Run("Wasm", func(b *testing.B) {
+		for b.Loop() {
+			h.Sum(nums)
+		}
+	})
+}
+
+func BenchmarkReverse(b *testing.B) {
+	h := newHello(b)
+	nums := makeNums(1000)
+	b.Run("Go", func(b *testing.B) {
+		for b.Loop() {
+			goReverse(nums)
+		}
+	})
+	b.Run("Wasm", func(b *testing.B) {
+		for b.Loop() {
+			h.Reverse(nums)
+		}
+	})
+}
+
+func BenchmarkMove(b *testing.B) {
+	h := newHello(b)
+	p := Point{1, 2}
+	b.Run("Go", func(b *testing.B) {
+		for b.Loop() {
+			goMove(p, 3, 4)
+		}
+	})
+	b.Run("Wasm", func(b *testing.B) {
+		for b.Loop() {
+			h.Move(p, 3, 4)
+		}
+	})
 }
