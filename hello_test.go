@@ -6,46 +6,33 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
-func newHello(t testing.TB) *Hello {
-	t.Helper()
-	h, err := NewHello()
-	require.NoError(t, err)
-	t.Cleanup(func() { h.Close() })
-	return h
+// recoverErr runs f and returns the error it panics with, or nil.
+func recoverErr(f func()) (err error) {
+	defer func() { err, _ = recover().(error) }()
+	f()
+	return nil
 }
 
-func ExampleHello_Hello() {
-	// Create the module here, not in a shared helper: NewHello wires wasm's
-	// stdout to os.Stdout as it is now, which go test redirects for examples.
-	h, err := NewHello()
-	if err != nil {
-		panic(err)
-	}
-	defer h.Close()
-
-	h.Hello("Gopher")
-	// Output: Hello Gopher from C!
+func TestHello(t *testing.T) {
+	// The module prints to the real stdout, set in init, so go test can't
+	// capture it; run with -v to see it.
+	Hello("Gopher")
 }
 
 func TestAdd(t *testing.T) {
-	h := newHello(t)
 	tests := []struct{ a, b, want int32 }{
 		{1, 2, 3},
 		{-1, -2, -3},
-		{math.MaxInt32, 1, math.MinInt32}, // wraps around, like int32 in Go
+		{math.MaxInt32, 1, math.MinInt32}, // wraps around like int32 in Go, thanks to -fwrapv
 	}
 	for _, tt := range tests {
-		got, err := h.Add(tt.a, tt.b)
-		require.NoError(t, err)
-		assert.Equal(t, tt.want, got, "Add(%d, %d)", tt.a, tt.b)
+		assert.Equal(t, tt.want, Add(tt.a, tt.b), "Add(%d, %d)", tt.a, tt.b)
 	}
 }
 
 func TestFib(t *testing.T) {
-	h := newHello(t)
 	tests := []struct{ n, want int64 }{
 		{0, 0},
 		{1, 1},
@@ -54,48 +41,44 @@ func TestFib(t *testing.T) {
 		{40, 102334155},
 	}
 	for _, tt := range tests {
-		got, err := h.Fib(tt.n)
-		require.NoError(t, err)
-		assert.Equal(t, tt.want, got, "Fib(%d)", tt.n)
+		assert.Equal(t, tt.want, Fib(tt.n), "Fib(%d)", tt.n)
 	}
 }
 
 func TestDivide(t *testing.T) {
-	h := newHello(t)
 	tests := []struct{ a, b, want int32 }{
 		{7, 2, 3},
 		{-7, 2, -3},
 	}
 	for _, tt := range tests {
-		got, err := h.Divide(tt.a, tt.b)
-		require.NoError(t, err)
-		assert.Equal(t, tt.want, got, "Divide(%d, %d)", tt.a, tt.b)
+		assert.Equal(t, tt.want, Divide(tt.a, tt.b), "Divide(%d, %d)", tt.a, tt.b)
 	}
 }
 
-func TestDivideByZero(t *testing.T) {
-	// Use a fresh instance: after a trap the module's state may be broken.
-	h := newHello(t)
-	_, err := h.Divide(1, 0)
-	assert.ErrorContains(t, err, "integer divide by zero")
+func TestDivideTrap(t *testing.T) {
+	tests := []struct {
+		a, b int32
+		want string
+	}{
+		{1, 0, "integer divide by zero"},
+		{math.MinInt32, -1, "integer overflow"},
+	}
+	for _, tt := range tests {
+		err := recoverErr(func() { Divide(tt.a, tt.b) })
+		assert.ErrorContains(t, err, tt.want, "Divide(%d, %d)", tt.a, tt.b)
+	}
 }
 
 func TestCounter(t *testing.T) {
-	h := newHello(t)
-	for want := int32(1); want <= 3; want++ {
-		got, err := h.Counter()
-		require.NoError(t, err)
-		assert.Equal(t, want, got)
+	// The module is shared by the whole package, so the counter may not start
+	// at 1; check that each call adds one.
+	first := Counter()
+	for i := int32(1); i <= 3; i++ {
+		assert.Equal(t, first+i, Counter())
 	}
-
-	// Each instance has its own state, so a new one starts from 1 again.
-	got, err := newHello(t).Counter()
-	require.NoError(t, err)
-	assert.Equal(t, int32(1), got)
 }
 
 func TestSum(t *testing.T) {
-	h := newHello(t)
 	tests := []struct {
 		nums []int32
 		want int32
@@ -106,14 +89,11 @@ func TestSum(t *testing.T) {
 		{[]int32{-1, 1, -2, 2}, 0},
 	}
 	for _, tt := range tests {
-		got, err := h.Sum(tt.nums)
-		require.NoError(t, err)
-		assert.Equal(t, tt.want, got, "Sum(%v)", tt.nums)
+		assert.Equal(t, tt.want, Sum(tt.nums), "Sum(%v)", tt.nums)
 	}
 }
 
 func TestReverse(t *testing.T) {
-	h := newHello(t)
 	tests := []struct{ nums, want []int32 }{
 		{nil, nil},
 		{[]int32{1}, []int32{1}},
@@ -122,13 +102,12 @@ func TestReverse(t *testing.T) {
 	}
 	for _, tt := range tests {
 		got := slices.Clone(tt.nums)
-		require.NoError(t, h.Reverse(got))
+		Reverse(got)
 		assert.Equal(t, tt.want, got, "Reverse(%v)", tt.nums)
 	}
 }
 
 func TestMove(t *testing.T) {
-	h := newHello(t)
 	tests := []struct {
 		p      Point
 		dx, dy int32
@@ -139,13 +118,11 @@ func TestMove(t *testing.T) {
 		{Point{1, 2}, -3, -4, Point{-2, -2}},
 	}
 	for _, tt := range tests {
-		got, err := h.Move(tt.p, tt.dx, tt.dy)
-		require.NoError(t, err)
-		assert.Equal(t, tt.want, got, "Move(%+v, %d, %d)", tt.p, tt.dx, tt.dy)
+		assert.Equal(t, tt.want, Move(tt.p, tt.dx, tt.dy), "Move(%+v, %d, %d)", tt.p, tt.dx, tt.dy)
 	}
 }
 
-// Pure Go versions of the functions in hello.c, to benchmark against.
+// Pure Go versions of the C functions, for the benchmarks below.
 
 func goAdd(a, b int32) int32 {
 	return a + b
@@ -185,7 +162,6 @@ func makeNums(n int) []int32 {
 }
 
 func BenchmarkAdd(b *testing.B) {
-	h := newHello(b)
 	b.Run("Go", func(b *testing.B) {
 		for b.Loop() {
 			goAdd(1, 2)
@@ -193,13 +169,12 @@ func BenchmarkAdd(b *testing.B) {
 	})
 	b.Run("Wasm", func(b *testing.B) {
 		for b.Loop() {
-			h.Add(1, 2)
+			Add(1, 2)
 		}
 	})
 }
 
 func BenchmarkFib(b *testing.B) {
-	h := newHello(b)
 	b.Run("Go", func(b *testing.B) {
 		for b.Loop() {
 			goFib(20)
@@ -207,13 +182,12 @@ func BenchmarkFib(b *testing.B) {
 	})
 	b.Run("Wasm", func(b *testing.B) {
 		for b.Loop() {
-			h.Fib(20)
+			Fib(20)
 		}
 	})
 }
 
 func BenchmarkSum(b *testing.B) {
-	h := newHello(b)
 	nums := makeNums(1000)
 	b.Run("Go", func(b *testing.B) {
 		for b.Loop() {
@@ -222,13 +196,12 @@ func BenchmarkSum(b *testing.B) {
 	})
 	b.Run("Wasm", func(b *testing.B) {
 		for b.Loop() {
-			h.Sum(nums)
+			Sum(nums)
 		}
 	})
 }
 
 func BenchmarkReverse(b *testing.B) {
-	h := newHello(b)
 	nums := makeNums(1000)
 	b.Run("Go", func(b *testing.B) {
 		for b.Loop() {
@@ -237,13 +210,12 @@ func BenchmarkReverse(b *testing.B) {
 	})
 	b.Run("Wasm", func(b *testing.B) {
 		for b.Loop() {
-			h.Reverse(nums)
+			Reverse(nums)
 		}
 	})
 }
 
 func BenchmarkMove(b *testing.B) {
-	h := newHello(b)
 	p := Point{1, 2}
 	b.Run("Go", func(b *testing.B) {
 		for b.Loop() {
@@ -252,7 +224,7 @@ func BenchmarkMove(b *testing.B) {
 	})
 	b.Run("Wasm", func(b *testing.B) {
 		for b.Loop() {
-			h.Move(p, 3, 4)
+			Move(p, 3, 4)
 		}
 	})
 }
