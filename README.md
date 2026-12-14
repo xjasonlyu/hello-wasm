@@ -2,7 +2,7 @@
 
 [![Test](https://github.com/xjasonlyu/hello-wasm/actions/workflows/test.yml/badge.svg)](https://github.com/xjasonlyu/hello-wasm/actions/workflows/test.yml)
 
-Minimal examples of calling C, compiled to WebAssembly, from Go with [wazero](https://github.com/tetratelabs/wazero) — no cgo.
+Minimal examples of calling C, compiled to WebAssembly, from pure Go with [wazero](https://github.com/tetratelabs/wazero).
 
 ## What it shows
 
