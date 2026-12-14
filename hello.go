@@ -1,6 +1,6 @@
 // Package hello exposes the functions of lib/hello.c, compiled to WebAssembly,
 // as Go functions. Like the C functions, they don't return errors; they panic
-// if a wasm call fails.
+// if a wasm call fails. They are not safe for concurrent use.
 package hello
 
 import (
