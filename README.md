@@ -11,7 +11,7 @@ Minimal examples of calling C, compiled to WebAssembly, from pure Go with [wazer
 | `hello(name)` | Passing a string; printing through WASI |
 | `add(a, b)` | i32 in and out |
 | `fib(n)` | i64 in and out |
-| `divide(a, b)` | A wasm trap (divide by zero) returned as a Go error |
+| `divide(a, b)` | A wasm trap (divide by zero, or `MinInt32 / -1`) returned as a Go error |
 | `counter()` | Module state kept between calls |
 | `sum(arr, len)` | Passing a slice |
 | `reverse(arr, len)` | Modifying a slice in wasm memory and reading it back |
