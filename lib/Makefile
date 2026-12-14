@@ -3,7 +3,7 @@ CC      := zig cc
 CFLAGS  := -target wasm32-wasi -O2 -s -mexec-model=reactor
 
 # Functions exported from the wasm module.
-EXPORTS := malloc free hello add fib divide counter sum reverse
+EXPORTS := malloc free hello add fib divide counter sum reverse move
 
 comma   := ,
 LDFLAGS := $(addprefix -Wl$(comma)--export=,$(EXPORTS))

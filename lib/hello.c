@@ -38,3 +38,14 @@ void reverse(int32_t *arr, int32_t len) {
         arr[j] = t;
     }
 }
+
+typedef struct {
+    int32_t x;
+    int32_t y;
+} Point;
+
+Point move(Point p, int32_t dx, int32_t dy) {
+    p.x += dx;
+    p.y += dy;
+    return p;
+}

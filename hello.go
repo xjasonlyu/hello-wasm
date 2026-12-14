@@ -148,6 +148,40 @@ func (h *Hello) Reverse(nums []int32) error {
 	})
 }
 
+// Point mirrors Point in hello.c. binary encodes the fields in order with no
+// padding, which matches C here: x at offset 0, y at offset 4, 8 bytes in all.
+type Point struct {
+	X, Y int32
+}
+
+// Move calls move(p, dx, dy).
+func (h *Hello) Move(p Point, dx, dy int32) (Point, error) {
+	in, err := binary.Append(nil, binary.LittleEndian, p)
+	if err != nil {
+		return Point{}, err
+	}
+	var res Point
+	err = h.withBytes(in, func(pPtr uint32) error {
+		// A wasm function can't take or return a struct, so C passes both
+		// through memory. In wasm, move(p, dx, dy) is really
+		// move(retPtr, pPtr, dx, dy): the caller passes p by address, and
+		// provides space at retPtr for C to write the returned Point into.
+		return h.withBytes(make([]byte, len(in)), func(retPtr uint32) error {
+			_, err := h.call("move", uint64(retPtr), uint64(pPtr), api.EncodeI32(dx), api.EncodeI32(dy))
+			if err != nil {
+				return err
+			}
+			out, ok := h.mod.Memory().Read(retPtr, uint32(len(in)))
+			if !ok {
+				return fmt.Errorf("read %d bytes at %#x: out of range", len(in), retPtr)
+			}
+			_, err = binary.Decode(out, binary.LittleEndian, &res)
+			return err
+		})
+	})
+	return res, err
+}
+
 // call calls an exported wasm function by name.
 func (h *Hello) call(name string, params ...uint64) ([]uint64, error) {
 	f := h.mod.ExportedFunction(name)

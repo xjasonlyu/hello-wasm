@@ -156,3 +156,25 @@ func TestReverse(t *testing.T) {
 		}
 	}
 }
+
+func TestMove(t *testing.T) {
+	h := newHello(t)
+	tests := []struct {
+		p      Point
+		dx, dy int32
+		want   Point
+	}{
+		{Point{0, 0}, 0, 0, Point{0, 0}},
+		{Point{1, 2}, 3, 4, Point{4, 6}},
+		{Point{1, 2}, -3, -4, Point{-2, -2}},
+	}
+	for _, tt := range tests {
+		got, err := h.Move(tt.p, tt.dx, tt.dy)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != tt.want {
+			t.Errorf("Move(%+v, %d, %d) = %+v, want %+v", tt.p, tt.dx, tt.dy, got, tt.want)
+		}
+	}
+}
