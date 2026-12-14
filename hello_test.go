@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func newHello(t *testing.T) *Hello {
+func newHello(t testing.TB) *Hello {
 	t.Helper()
 	h, err := NewHello()
 	if err != nil {

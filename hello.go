@@ -19,9 +19,10 @@ var helloWasm []byte
 
 // Hello wraps the functions exported by lib/hello.c.
 type Hello struct {
-	ctx context.Context
-	r   wazero.Runtime
-	mod api.Module
+	ctx   context.Context
+	r     wazero.Runtime
+	mod   api.Module
+	funcs map[string]api.Function
 }
 
 // NewHello loads lib/hello.wasm.
@@ -45,7 +46,7 @@ func NewHello() (*Hello, error) {
 		r.Close(ctx)
 		return nil, err
 	}
-	return &Hello{ctx: ctx, r: r, mod: mod}, nil
+	return &Hello{ctx: ctx, r: r, mod: mod, funcs: map[string]api.Function{}}, nil
 }
 
 // Close frees the module.
@@ -184,9 +185,14 @@ func (h *Hello) Move(p Point, dx, dy int32) (Point, error) {
 
 // call calls an exported wasm function by name.
 func (h *Hello) call(name string, params ...uint64) ([]uint64, error) {
-	f := h.mod.ExportedFunction(name)
-	if f == nil {
-		return nil, fmt.Errorf("function %q is not exported", name)
+	// ExportedFunction creates a new function with its own call stack every
+	// time (about 12 KB), so look each one up once and reuse it.
+	f, ok := h.funcs[name]
+	if !ok {
+		if f = h.mod.ExportedFunction(name); f == nil {
+			return nil, fmt.Errorf("function %q is not exported", name)
+		}
+		h.funcs[name] = f
 	}
 	return f.Call(h.ctx, params...)
 }
