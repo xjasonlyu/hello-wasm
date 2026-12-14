@@ -1,0 +1,180 @@
+package main
+
+import (
+	"context"
+	_ "embed"
+	"encoding/binary"
+	"fmt"
+	"os"
+
+	"github.com/tetratelabs/wazero"
+	"github.com/tetratelabs/wazero/api"
+	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
+)
+
+// Built by lib/Makefile: cd lib && make
+//
+//go:embed lib/hello.wasm
+var helloWasm []byte
+
+// Hello wraps the functions exported by lib/hello.c.
+type Hello struct {
+	// wazero takes a context on every call (for cancellation and tracing).
+	// A demo doesn't need either, so keep one here instead of passing it around.
+	ctx context.Context
+	r   wazero.Runtime
+	mod api.Module
+}
+
+// NewHello loads lib/hello.wasm.
+func NewHello() (*Hello, error) {
+	ctx := context.Background()
+	r := wazero.NewRuntime(ctx)
+
+	// printf in C ends up calling the WASI function fd_write, which the host
+	// must provide, so register the WASI host functions first.
+	wasi_snapshot_preview1.MustInstantiate(ctx, r)
+
+	cfg := wazero.NewModuleConfig().
+		// Send the module's stdout/stderr to this process's.
+		WithStdout(os.Stdout).
+		WithStderr(os.Stderr).
+		// The module has no main (it's a "reactor"), so run _initialize instead
+		// to set up libc before any exported function is called.
+		WithStartFunctions("_initialize")
+
+	mod, err := r.InstantiateWithConfig(ctx, helloWasm, cfg)
+	if err != nil {
+		r.Close(ctx)
+		return nil, err
+	}
+	return &Hello{ctx: ctx, r: r, mod: mod}, nil
+}
+
+// Close frees the module.
+func (h *Hello) Close() error {
+	return h.r.Close(h.ctx)
+}
+
+// Hello calls hello(name).
+func (h *Hello) Hello(name string) error {
+	// C expects a NUL-terminated string, but Go strings have no trailing '\0',
+	// so append one.
+	return h.withBytes(append([]byte(name), 0), func(ptr uint32) error {
+		_, err := h.call("hello", uint64(ptr))
+		return err
+	})
+}
+
+// Add calls add(a, b).
+func (h *Hello) Add(a, b int32) (int32, error) {
+	// wazero passes every wasm value as a uint64. EncodeI32 keeps the sign
+	// right (-1 stays -1 instead of becoming 4294967295), and DecodeI32 takes
+	// the low 32 bits back out.
+	res, err := h.call("add", api.EncodeI32(a), api.EncodeI32(b))
+	if err != nil {
+		return 0, err
+	}
+	return api.DecodeI32(res[0]), nil
+}
+
+// Fib calls fib(n).
+func (h *Hello) Fib(n int64) (int64, error) {
+	res, err := h.call("fib", api.EncodeI64(n))
+	if err != nil {
+		return 0, err
+	}
+	// An i64 already fills the uint64, so a plain conversion is enough.
+	return int64(res[0]), nil
+}
+
+// Divide calls divide(a, b).
+func (h *Hello) Divide(a, b int32) (int32, error) {
+	// Dividing by zero traps in wasm; wazero turns the trap into this error.
+	res, err := h.call("divide", api.EncodeI32(a), api.EncodeI32(b))
+	if err != nil {
+		return 0, err
+	}
+	return api.DecodeI32(res[0]), nil
+}
+
+// Counter calls counter().
+func (h *Hello) Counter() (int32, error) {
+	res, err := h.call("counter")
+	if err != nil {
+		return 0, err
+	}
+	return api.DecodeI32(res[0]), nil
+}
+
+// Sum calls sum(arr, len).
+func (h *Hello) Sum(nums []int32) (int32, error) {
+	// wasm can't see Go memory, so the slice must be copied into wasm memory
+	// as raw bytes. Each int32 becomes 4 bytes, little-endian, because that's
+	// the byte order wasm (and therefore the C code) uses.
+	buf, err := binary.Append(nil, binary.LittleEndian, nums)
+	if err != nil {
+		return 0, err
+	}
+	var sum int32
+	err = h.withBytes(buf, func(ptr uint32) error {
+		// len is the number of elements, not bytes: in C it's an int32_t*.
+		res, err := h.call("sum", uint64(ptr), uint64(len(nums)))
+		if err != nil {
+			return err
+		}
+		sum = api.DecodeI32(res[0])
+		return nil
+	})
+	return sum, err
+}
+
+// Reverse calls reverse(arr, len) and writes the result back into nums.
+func (h *Hello) Reverse(nums []int32) error {
+	// Same as Sum: copy the slice into wasm memory as little-endian bytes.
+	buf, err := binary.Append(nil, binary.LittleEndian, nums)
+	if err != nil {
+		return err
+	}
+	return h.withBytes(buf, func(ptr uint32) error {
+		if _, err := h.call("reverse", uint64(ptr), uint64(len(nums))); err != nil {
+			return err
+		}
+		// C changed the array in wasm memory, not our Go slice, so read the
+		// bytes back. Read returns a view into wasm memory that is freed right
+		// after this, so decode (copy) it into nums now.
+		out, ok := h.mod.Memory().Read(ptr, uint32(len(buf)))
+		if !ok {
+			return fmt.Errorf("read %d bytes at %#x: out of range", len(buf), ptr)
+		}
+		_, err := binary.Decode(out, binary.LittleEndian, nums)
+		return err
+	})
+}
+
+// call calls an exported wasm function by name.
+func (h *Hello) call(name string, params ...uint64) ([]uint64, error) {
+	f := h.mod.ExportedFunction(name)
+	if f == nil {
+		return nil, fmt.Errorf("function %q is not exported", name)
+	}
+	return f.Call(h.ctx, params...)
+}
+
+// withBytes copies data into wasm memory, runs fn with its address, then frees it.
+func (h *Hello) withBytes(data []byte, fn func(ptr uint32) error) error {
+	// wasm functions only take numbers, so strings and arrays are passed as a
+	// pointer into wasm memory. Ask the module's own malloc for space, so C
+	// owns the memory and won't hand it out to anything else.
+	res, err := h.call("malloc", uint64(len(data)))
+	if err != nil {
+		return err
+	}
+	ptr := uint32(res[0]) // wasm32 pointers are 32-bit
+	defer h.call("free", uint64(ptr))
+
+	if !h.mod.Memory().Write(ptr, data) {
+		return fmt.Errorf("write %d bytes at %#x: out of range", len(data), ptr)
+	}
+	return fn(ptr)
+}
