@@ -1,4 +1,4 @@
-package main
+package hello
 
 import (
 	"context"
@@ -19,8 +19,6 @@ var helloWasm []byte
 
 // Hello wraps the functions exported by lib/hello.c.
 type Hello struct {
-	// wazero takes a context on every call (for cancellation and tracing).
-	// A demo doesn't need either, so keep one here instead of passing it around.
 	ctx context.Context
 	r   wazero.Runtime
 	mod api.Module
@@ -36,7 +34,6 @@ func NewHello() (*Hello, error) {
 	wasi_snapshot_preview1.MustInstantiate(ctx, r)
 
 	cfg := wazero.NewModuleConfig().
-		// Send the module's stdout/stderr to this process's.
 		WithStdout(os.Stdout).
 		WithStderr(os.Stderr).
 		// The module has no main (it's a "reactor"), so run _initialize instead
@@ -131,7 +128,6 @@ func (h *Hello) Sum(nums []int32) (int32, error) {
 
 // Reverse calls reverse(arr, len) and writes the result back into nums.
 func (h *Hello) Reverse(nums []int32) error {
-	// Same as Sum: copy the slice into wasm memory as little-endian bytes.
 	buf, err := binary.Append(nil, binary.LittleEndian, nums)
 	if err != nil {
 		return err
