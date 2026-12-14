@@ -155,6 +155,10 @@ func call(name string, params ...uint64) []uint64 {
 // and structs are passed in.
 func withBytes(data []byte, fn func(ptr uint32)) {
 	ptr := uint32(call("malloc", uint64(len(data)))[0])
+	// A failed malloc returns 0, which is still a valid wasm address.
+	if ptr == 0 && len(data) > 0 {
+		panic(fmt.Errorf("malloc(%d) failed", len(data)))
+	}
 	if !mod.Memory().Write(ptr, data) {
 		panic(fmt.Errorf("write %d bytes at %#x: out of range", len(data), ptr))
 	}
